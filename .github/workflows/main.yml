@@ -30,8 +30,11 @@ permissions:
 
 # Prevent overlapping activations of this workflow in the same repository.
 concurrency:
+  # A fresh push contains the latest controller and provider-circuit-breaker
+  # logic. Let it supersede an older scheduled activation occupying the
+  # repository-wide Kilo slot; never cancel a newer push with an older cron.
   group: kilo-repository
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   kilo:
