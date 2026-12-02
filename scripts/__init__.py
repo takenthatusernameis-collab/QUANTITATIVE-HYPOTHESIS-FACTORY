@@ -1,1 +1,1 @@
-"""Repository automation scripts."""\n
+"""Repository automation scripts."""
