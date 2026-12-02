@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - ".github/workflows/main.yml"
+      - "scripts/__init__.py"
+      - "scripts/diagnostics_ledger.py"
+      - "tests/test_diagnostics_ledger.py"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
