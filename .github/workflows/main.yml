@@ -67,6 +67,7 @@ jobs:
             tests/test_workflow_diagnostics_scanner.py
             tests/test_nonfinite_result_serialization.py
             tests/test_campaign_resume.py
+            tests/test_diagnostics_ledger.py
           )
           present_tests=()
           for test_path in "${optional_tests[@]}"; do
@@ -111,6 +112,8 @@ jobs:
           import urllib.request
           import zipfile
           from pathlib import Path
+
+          from scripts.diagnostics_ledger import load_diagnostics_ledger
 
           REPOSITORY = os.environ["REPOSITORY"]
           TOKEN = os.environ["GITHUB_TOKEN"]
@@ -291,29 +294,10 @@ jobs:
               return f"{run_id}:{attempt}"
 
           def load_ledger():
-              records = {}
-              if not LEDGER.exists():
-                  return records
-
-              with LEDGER.open("r", encoding="utf-8") as handle:
-                  for line_number, line in enumerate(handle, 1):
-                      if not line.strip():
-                          continue
-                      try:
-                          record = json.loads(line)
-                          key = run_key(record)
-                          if key is not None:
-                              records[key] = record
-                          else:
-                              # Keep non-run diagnostic events distinct; several may lack run IDs.
-                              records[f"non-run-diagnostic:{line_number}"] = record
-                      except (json.JSONDecodeError, TypeError):
-                          raise RuntimeError(
-                              f"Existing diagnostics ledger is invalid at line {line_number}; "
-                              "refusing to overwrite or discard records."
-                          )
-
-              return records
+              # Preserve every valid record; malformed legacy rows are written
+              # verbatim to workflow_run_diagnostics.quarantine.jsonl by the
+              # shared helper and represented by a summary event in this ledger.
+              return load_diagnostics_ledger(LEDGER)
 
           def fetch_all_completed_runs():
               """Fetch up to the REST API's 1,000-result search window."""
@@ -644,6 +628,7 @@ jobs:
               f"- Run records in ledger: {len(records)}",
               f"- Records with potential errors: {sum(bool(r.get('potential_errors')) for r in records.values())}",
               f"- Records still awaiting capture recovery: {sum(r.get('capture_status') == 'partial' for r in records.values())}",
+              f"- Malformed legacy ledger rows preserved in quarantine: {sum(r.get('type') == 'malformed_ledger_rows_quarantined' for r in records.values())}",
               f"- Records reaching the retry limit with capture gaps: {sum(r.get('capture_status') == 'incomplete_final' for r in records.values())}",
           ]
           if hit_page_limit:
@@ -682,12 +667,16 @@ jobs:
           git config user.email "workflow-error-capture@users.noreply.github.com"
 
           ledger="research_state/workflow_run_diagnostics.jsonl"
+          quarantine="research_state/workflow_run_diagnostics.quarantine.jsonl"
           test -f "$ledger" || {
             echo "::error::Diagnostics ledger was not generated."
             exit 1
           }
 
           git add -- "$ledger"
+          if [[ -f "$quarantine" ]]; then
+            git add -- "$quarantine"
+          fi
           git diff --cached --check
 
           if git diff --cached --quiet; then
